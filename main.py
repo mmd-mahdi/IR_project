@@ -1,132 +1,103 @@
-# ------------------------------------------------------------------------------
-# main.py  —  نسخه با مرحله ۳ کامل (فشرده‌سازی Gap Encoding)
-# ------------------------------------------------------------------------------
-from src.vector_space import VectorSpaceModel
-from src.utils import read_documents, save_pickle, load_pickle
-from src.dictionary_builder import build_dictionary
-from src.inverted_index import build_inverted_index
-from src.compression import (
-    build_compressed_index,
-    get_postings_from_compressed,
-    compress_postings,
-    decompress_postings
-)
-from src.preprocessing import preprocess_text
-import config
+# main.py
+# نسخه یکپارچه تا مرحله ۴ (Vector Space Model) – v4.1.0
+
+import math
 import sys
 import os
 import statistics
+from collections import Counter, defaultdict
 
-print("=== IR Project v3.1.0  – مرحله ۳ کامل (فشرده‌سازی Gap Encoding) ===")
+from src.utils import read_documents, save_pickle, load_pickle
+from src.preprocessing import preprocess_text
+from src.dictionary_builder import build_dictionary
+from src.inverted_index import build_inverted_index
+from src.compression import build_compressed_index, get_postings_from_compressed
+from src.vector_space import VectorSpaceModel
+import config
 
-# خواندن اسناد
-docs = read_documents(config.DATA_DIR)
-n_docs = len(docs)
-print(f"تعداد اسناد خوانده شده: {n_docs:,}")
 
-# مرحله ۱ — دیکشنری (برای مرجع)
-dictionary = build_dictionary(docs, use_stemming=False)
-print(f"تعداد termهای منحصربه‌فرد (بدون stemming): {len(dictionary):,}")
+def main():
+    print("=== IR Project v4.1.0  (تا مدل فضای برداری) ===")
+    print(f"مسیر پوشه اسناد: {config.DATA_DIR}\n")
 
-# مرحله ۲ — Inverted Index بدون stemming
-index_no_stem = build_inverted_index(docs, use_stemming=False)
-print(f"تعداد term در نمایه معکوس (بدون stemming): {len(index_no_stem):,}")
+    # ────────────────────────────────────────
+    # مرحله ۰: خواندن اسناد
+    # ────────────────────────────────────────
+    docs = read_documents(config.DATA_DIR)
+    n_docs = len(docs)
+    if n_docs == 0:
+        print("خطا: هیچ سندی در پوشه data یافت نشد!")
+        return
+    print(f"تعداد اسناد خوانده شده: {n_docs:,}\n")
 
-# مرحله ۳ — فشرده‌سازی Gap Encoding
-print("\n" + "=" * 65)
-print("مرحله ۳ : ساخت نمایه فشرده‌شده (Gap Encoding)")
-print("=" * 65)
-#مرحله 4
-print("\n" + "="*70)
-print("مرحله ۴ – مدل فضای برداری (Vector Space Model)")
-print("="*70)
+    # ────────────────────────────────────────
+    # مرحله ۱: Dictionary + Inverted Index
+    # ────────────────────────────────────────
+    print("ساخت دیکشنری و نمایه معکوس ...")
 
-# ساخت مدل (فعلاً از نمایه بدون stemming استفاده می‌کنیم)
-vsm = VectorSpaceModel(docs, index_no_stem, use_stemming=False)
+    dict_no_stem = build_dictionary(docs, use_stemming=False)
+    index_no_stem = build_inverted_index(docs, use_stemming=False)
 
-# تست جستجو
-test_queries = [
-    "information retrieval",
-    "python programming",
-    "data processing",
-    "machine learning"
-]
+    dict_with_stem = build_dictionary(docs, use_stemming=True)
+    index_with_stem = build_inverted_index(docs, use_stemming=True)
 
-print("\nنتایج جستجوی نمونه (Top-5):")
-for q in test_queries:
-    results = vsm.search(q, top_k=5)
-    print(f"\nQuery: {q}")
-    if not results:
-        print("  هیچ سندی یافت نشد")
-    else:
+    print(f"تعداد term بدون stemming : {len(dict_no_stem):,}")
+    print(f"تعداد term با stemming    : {len(dict_with_stem):,}")
+    print(f"کاهش واژه‌ها با stemming : {len(dict_no_stem) - len(dict_with_stem):,} ({(len(dict_no_stem) - len(dict_with_stem)) / len(dict_no_stem) * 100:.1f}%)\n")
+
+    # ────────────────────────────────────────
+    # مرحله ۳: فشرده‌سازی (روی نسخه بدون stemming)
+    # ────────────────────────────────────────
+    print("فشرده‌سازی نمایه معکوس (Gap Encoding) ...")
+    compressed_no_stem = build_compressed_index(index_no_stem)
+
+    # تست صحت یک نمونه
+    if index_no_stem:
+        sample_term = next(iter(index_no_stem))
+        orig = index_no_stem[sample_term]
+        gaps = compressed_no_stem[sample_term]
+        recon = get_postings_from_compressed(compressed_no_stem, sample_term)
+        ok = (orig == recon)
+        print(f"نمونه term '{sample_term}' → بازسازی موفق؟ {ok}")
+
+    # ────────────────────────────────────────
+    # مرحله ۴: Vector Space Model + جستجوی نمونه
+    # ────────────────────────────────────────
+    print("\n" + "═"*70)
+    print("مدل فضای برداری (Vector Space Model) – بدون stemming")
+    print("═"*70)
+
+    vsm = VectorSpaceModel(
+        docs=docs,
+        inverted_index=index_no_stem,
+        use_stemming=False
+    )
+
+    test_queries = [
+        "Animals play an important role",
+        "python programming",
+        "machine learning",
+        "data mining",
+        "neural network",
+        "database system",
+    ]
+
+    for q in test_queries:
+        results = vsm.search(q, top_k=6)
+        print(f"\nQuery: «{q}»")
+        if not results:
+            print("   هیچ سندی با امتیاز مثبت یافت نشد")
+            continue
+
         for rank, (doc_id, score) in enumerate(results, 1):
-            print(f"  {rank:2d}.  doc{doc_id:3d}   score = {score:.4f}")
-compressed_index = build_compressed_index(index_no_stem)
-print(f"نمایه فشرده ساخته شد → تعداد termها: {len(compressed_index):,}")
+            snippet = docs[doc_id][:140].replace("\n", " ").strip() + "..."
+            print(f"  {rank:2}.  doc{doc_id:4d}   {score:>6.4f}   {snippet}")
 
-# تست صحت فشرده‌سازی و بازسازی روی چند نمونه تصادفی
-print("\nتست صحت فشرده‌سازی / بازسازی (چند نمونه):")
 
-# نمونه ۱: اولین term
-if index_no_stem:
-    term1 = next(iter(index_no_stem))
-    orig1 = index_no_stem[term1]
-    gaps1 = compressed_index[term1]
-    recon1 = get_postings_from_compressed(compressed_index, term1)
-
-    print(f"  term: {term1}")
-    print(f"    اصلی       : {orig1[:15]}{' ...' if len(orig1) > 15 else ''}")
-    print(f"    gaps       : {gaps1[:15]}{' ...' if len(gaps1) > 15 else ''}")
-    print(f"    بازسازی    : {recon1[:15]}{' ...' if len(recon1) > 15 else ''}")
-    print(f"    یکسان؟     {orig1 == recon1}")
-
-# نمونه ۲: term با بیشترین df (معمولاً stopword)
-most_common_term = max(index_no_stem.items(), key=lambda x: len(x[1]))[0]
-orig2 = index_no_stem[most_common_term]
-gaps2 = compressed_index[most_common_term]
-recon2 = get_postings_from_compressed(compressed_index, most_common_term)
-
-print(f"\n  term پراکنده‌ترین (بیشترین df): {most_common_term}")
-print(f"    اصلی       : {orig2[:15]}{' ...' if len(orig2) > 15 else ''}")
-print(f"    gaps       : {gaps2[:15]}{' ...' if len(gaps2) > 15 else ''}")
-print(f"    بازسازی    : {recon2[:15]}{' ...' if len(recon2) > 15 else ''}")
-print(f"    یکسان؟     {orig2 == recon2}")
-
-# مقایسه حجم تقریبی
-orig_postings_count = sum(len(p) for p in index_no_stem.values())
-comp_gaps_count = sum(len(g) for g in compressed_index.values())
-
-size_index_mem = sys.getsizeof(index_no_stem) + \
-                 sum(sys.getsizeof(lst) + sum(sys.getsizeof(x) for x in lst)
-                     for lst in index_no_stem.values())
-
-size_comp_mem = sys.getsizeof(compressed_index) + \
-                sum(sys.getsizeof(lst) + sum(sys.getsizeof(x) for x in lst)
-                    for lst in compressed_index.values())
-
-# حجم فایل pickle
-save_pickle(index_no_stem, "temp_index_no_stem.pkl")
-save_pickle(compressed_index, "temp_compressed.pkl")
-
-size_index_file = os.path.getsize("temp_index_no_stem.pkl")
-size_comp_file = os.path.getsize("temp_compressed.pkl")
-
-os.remove("temp_index_no_stem.pkl")
-os.remove("temp_compressed.pkl")
-
-print("\n" + "-" * 65)
-print("مقایسه حجم تقریبی")
-print("-" * 65)
-print(f"  بدون فشرده‌سازی")
-print(f"     • تعداد اعداد کل          : {orig_postings_count:,}")
-print(f"     • حجم تقریبی در حافظه     : ~{size_index_mem / 1024:,.1f} KiB")
-print(f"     • حجم فایل pickle          : {size_index_file / 1024:,.1f} KiB")
-print()
-print(f"  با Gap Encoding")
-print(f"     • تعداد اعداد کل          : {comp_gaps_count:,}")
-print(f"     • حجم تقریبی در حافظه     : ~{size_comp_mem / 1024:,.1f} KiB")
-print(f"     • حجم فایل pickle          : {size_comp_file / 1024:,.1f} KiB")
-print()
-print(f"  نسبت حجم فایل pickle        : {size_comp_file / size_index_file:.3f}x")
-print(
-    f"  نسبت تعداد اعداد            : {comp_gaps_count / orig_postings_count:.3f}x" if orig_postings_count > 0 else "—")
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print("\nخطا در اجرای برنامه:")
+        print(e)
+        sys.exit(1)
