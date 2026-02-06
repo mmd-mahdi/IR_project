@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 # main.py  —  نسخه با مرحله ۳ کامل (فشرده‌سازی Gap Encoding)
 # ------------------------------------------------------------------------------
-
+from src.vector_space import VectorSpaceModel
 from src.utils import read_documents, save_pickle, load_pickle
 from src.dictionary_builder import build_dictionary
 from src.inverted_index import build_inverted_index
@@ -36,7 +36,31 @@ print(f"تعداد term در نمایه معکوس (بدون stemming): {len(ind
 print("\n" + "=" * 65)
 print("مرحله ۳ : ساخت نمایه فشرده‌شده (Gap Encoding)")
 print("=" * 65)
+#مرحله 4
+print("\n" + "="*70)
+print("مرحله ۴ – مدل فضای برداری (Vector Space Model)")
+print("="*70)
 
+# ساخت مدل (فعلاً از نمایه بدون stemming استفاده می‌کنیم)
+vsm = VectorSpaceModel(docs, index_no_stem, use_stemming=False)
+
+# تست جستجو
+test_queries = [
+    "information retrieval",
+    "python programming",
+    "data processing",
+    "machine learning"
+]
+
+print("\nنتایج جستجوی نمونه (Top-5):")
+for q in test_queries:
+    results = vsm.search(q, top_k=5)
+    print(f"\nQuery: {q}")
+    if not results:
+        print("  هیچ سندی یافت نشد")
+    else:
+        for rank, (doc_id, score) in enumerate(results, 1):
+            print(f"  {rank:2d}.  doc{doc_id:3d}   score = {score:.4f}")
 compressed_index = build_compressed_index(index_no_stem)
 print(f"نمایه فشرده ساخته شد → تعداد termها: {len(compressed_index):,}")
 
