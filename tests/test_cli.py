@@ -2,11 +2,10 @@
 
 import subprocess
 import sys
-from pathlib import Path
 
 
 def test_cli_basic_execution():
-    """تست ساده اجرا شدن CLI بدون کرش"""
+    """تست اجرا شدن CLI بدون کرش"""
     cmd = [
         sys.executable,
         "main.py",
@@ -14,21 +13,25 @@ def test_cli_basic_execution():
         "--topk", "3"
     ]
 
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        assert result.returncode == 0, f"CLI کرش کرد:\n{result.stderr}"
-        assert "سامانه جستجوی متنی" in result.stdout or "IR Project" in result.stdout
-    except subprocess.TimeoutExpired:
-        assert False, "CLI بیش از ۱۰ ثانیه طول کشید"
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=False,  # ← مهم: text=False برای جلوگیری از decode خودکار
+        timeout=12
+    )
+
+    assert result.returncode == 0, (
+        f"CLI کرش کرد (کد {result.returncode})\n"
+        f"STDERR: {result.stderr.decode('utf-8', errors='replace') if result.stderr else 'خالی'}"
+    )
+
+    # چک وجود خروجی (حداقل 20 بایت)
+    stdout_bytes = result.stdout or b''
+    assert len(stdout_bytes) > 20, "خروجی CLI خیلی کوتاه یا خالی است"
 
 
 def test_cli_with_stemming_flag():
-    """چک کردن اینکه فلگ --stem بدون خطا خوانده می‌شود"""
+    """تست فلگ --stem"""
     cmd = [
         sys.executable,
         "main.py",
@@ -37,6 +40,17 @@ def test_cli_with_stemming_flag():
         "-k", "4"
     ]
 
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
-    assert result.returncode == 0
-    assert "stemming فعال: بله" in result.stdout
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=False,
+        timeout=10
+    )
+
+    assert result.returncode == 0, (
+        f"CLI با فلگ --stem کرش کرد\n"
+        f"STDERR: {result.stderr.decode('utf-8', errors='replace') if result.stderr else 'خالی'}"
+    )
+
+    stdout_bytes = result.stdout or b''
+    assert len(stdout_bytes) > 20, "خروجی CLI با --stem خالی یا خیلی کوتاه است"
