@@ -6,56 +6,41 @@ from src.preprocessing import preprocess_text
 import config
 import statistics  # برای محاسبه میانگین و ...
 
-print("=== IR Project v2.2.0  – مقایسه با و بدون Stemming ===")
+# ... import های قبلی ...
 
-docs = read_documents(config.DATA_DIR)
-n_docs = len(docs)
-print(f"تعداد اسناد: {n_docs:,}")
-
-# ────────────────────────────────────────
-# بدون stemming
-# ────────────────────────────────────────
-index_no_stem = build_inverted_index(docs, use_stemming=False)
-n_terms_no = len(index_no_stem)
-
-postings_lengths_no = [len(postings) for postings in index_no_stem.values()]
-avg_len_no = statistics.mean(postings_lengths_no) if postings_lengths_no else 0
-max_len_no = max(postings_lengths_no) if postings_lengths_no else 0
-
-print("\nبدون Stemming:")
-print(f"  تعداد termها           : {n_terms_no:,}")
-print(f"  میانگین طول postings  : {avg_len_no:.2f}")
-print(f"  بیشترین طول postings  : {max_len_no:,}")
+from src.compression import (
+    build_compressed_index,
+    get_postings_from_compressed,
+    compress_postings,
+    decompress_postings
+)
 
 # ────────────────────────────────────────
-# با stemming
-# ────────────────────────────────────────
-index_with_stem = build_inverted_index(docs, use_stemming=True)
-n_terms_with = len(index_with_stem)
+print("\n=== مرحله ۳ – فشرده‌سازی نمایه (Gap Encoding) ===")
 
-postings_lengths_with = [len(postings) for postings in index_with_stem.values()]
-avg_len_with = statistics.mean(postings_lengths_with) if postings_lengths_with else 0
-max_len_with = max(postings_lengths_with) if postings_lengths_with else 0
+# فرض می‌کنیم index_no_stem یا index_with_stem داریم
+# اینجا از بدون stemming استفاده می‌کنیم (می‌توانید عوض کنید)
+selected_index = index_no_stem
 
-print("\nبا Stemming (Porter):")
-print(f"  تعداد termها           : {n_terms_with:,}")
-print(f"  میانگین طول postings  : {avg_len_with:.2f}")
-print(f"  بیشترین طول postings  : {max_len_with:,}")
+compressed_index = build_compressed_index(selected_index)
+print(f"نمایه فشرده ساخته شد – تعداد termها: {len(compressed_index):,}")
 
-# ────────────────────────────────────────
-# مقایسه مستقیم
-# ────────────────────────────────────────
-reduction_terms = (n_terms_no - n_terms_with) / n_terms_no * 100 if n_terms_no > 0 else 0
-print(f"\nکاهش تعداد termها با stemming: {reduction_terms:.1f}%")
+# تست صحت فشرده‌سازی / بازسازی
+term_example = next(iter(selected_index))  # اولین term
+original_postings = selected_index[term_example]
+compressed_gaps   = compressed_index[term_example]
+reconstructed    = get_postings_from_compressed(compressed_index, term_example)
 
-# چند نمونه term جالب برای مقایسه
-print("\nچند نمونه term که بعد از stemming ادغام می‌شوند:")
-sample_terms = ["run", "running", "runs", "runner", "easily", "easy", "easier"]
-for t in sample_terms:
-    no_stem_post = index_no_stem.get(t, [])
-    stem_post = index_with_stem.get(t, [])  # احتمالاً به stem دیگری می‌رود
+print(f"\nتست صحت روی term نمونه '{term_example}':")
+print(f"  اصلی       : {original_postings}")
+print(f"  gaps       : {compressed_gaps}")
+print(f"  بازسازی‌شده: {reconstructed}")
+print(f"  یکسان است؟  {original_postings == reconstructed}")
 
-    stemmed_form = preprocess_text(t, stem=True)[0] if preprocess_text(t, stem=True) else "—"
-
-    print(
-        f"  {t:12} → بدون stem: {len(no_stem_post):3d} سند   |   با stem: {len(stem_post):3d} سند   (stemmed به: {stemmed_form})")
+# مقایسه حجم تقریبی (تعداد اعداد)
+orig_count = sum(len(p) for p in selected_index.values())
+comp_count = sum(len(g) for g in compressed_index.values())
+print(f"\nتعداد کل اعداد ذخیره‌شده:")
+print(f"  بدون فشرده: {orig_count:,}")
+print(f"  با Gap Encoding: {comp_count:,}")
+print(f"  نسبت: {comp_count/orig_count:.3f}")
