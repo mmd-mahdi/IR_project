@@ -8,8 +8,8 @@ COMPRESSED_INDEX_FILE = "compressed_index.pkl"
 
 # تنظیمات پیش‌فرض جستجو (در CLI بدون آرگومان اضافی استفاده می‌شود)
 DEFAULT_TOP_K           = 10
-DEFAULT_STEM            = False
-DEFAULT_COMPRESSED      = False
+DEFAULT_STEM            = True
+DEFAULT_COMPRESSED      = True
 DEFAULT_EXPAND_WEIGHT   = 0   # 0 یعنی خاموش - مثلاً 2 یا 3 برای فعال
 
 # تنظیمات گسترش پرس‌وجو
