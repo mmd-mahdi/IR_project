@@ -1,34 +1,31 @@
 # main.py
 from src.utils import read_documents, save_pickle, load_pickle
 from src.dictionary_builder import build_dictionary
+from src.inverted_index import build_inverted_index
 import config
 
-print("=== IR Project v1.2.0  (Dictionary مرحله ۱ قدم ۲) ===")
+print("=== IR Project v2.0.0  (Inverted Index) ===")
 
 docs = read_documents(config.DATA_DIR)
-print(f"تعداد اسناد خوانده‌شده: {len(docs):,}")
+print(f"تعداد اسناد: {len(docs):,}")
 
-# ساخت دیکشنری
-dictionary = build_dictionary(docs, use_stemming=False)
-print(f"تعداد واژه‌های منحصربه‌فرد: {len(dictionary):,}")
+# مرحله ۱ – دیکشنری (برای مرجع)
+dictionary = build_dictionary(docs)
+print(f"تعداد termها در دیکشنری: {len(dictionary):,}")
+
+# مرحله ۲ – Inverted Index
+index = build_inverted_index(docs, use_stemming=False)
+print(f"تعداد termها در نمایه معکوس: {len(index):,}")
 
 # ذخیره
-save_pickle(dictionary, config.DICTIONARY_FILE)
-print(f"ذخیره شد: {config.DICTIONARY_FILE}")
+save_pickle(index, "inverted_index.pkl")
+print("نمایه معکوس ذخیره شد → inverted_index.pkl")
 
-# بارگذاری تست (برای اطمینان)
-loaded_dict = load_pickle(config.DICTIONARY_FILE)
-if loaded_dict == dictionary:
-    print("✓ بارگذاری دوباره موفق بود (دیکشنری یکسان است)")
-else:
-    print("✗ مشکل در ذخیره/بارگذاری دیکشنری")
+# نمایش نمونه
+print("\nنمونه‌های نمایه معکوس (۵ term اول):")
+for term, postings in list(index.items())[:5]:
+    print(f"  {term:18} → {postings}")
 
-# نمایش نمونه‌های جالب
-print("\nنمونه واژه‌ها با بیشترین df:")
-sorted_by_df = sorted(dictionary.items(), key=lambda x: x[1], reverse=True)
-for term, df in sorted_by_df[:8]:
-    print(f"  {term:18}  → df = {df:3d}  ({df/len(docs):.0%} اسناد)")
-
-print("\nنمونه واژه‌ها با df پایین (احتمالاً خاص):")
-for term, df in list(dictionary.items())[-8:]:
-    print(f"  {term:18}  → df = {df}")
+print("\nنمونه term با بیشترین تکرار (پراکندگی در اسناد):")
+most_common = max(index.items(), key=lambda x: len(x[1]))
+print(f"  {most_common[0]:18} → {most_common[1]}  (در {len(most_common[1])} سند)")
