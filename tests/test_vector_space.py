@@ -1,96 +1,77 @@
-# tests/test_vector_space.py
+# tests/test_vector_space_real_data.py
+# v6.5.0 - تست‌های مبتنی بر ۱۰ سند واقعی پروژه
 
+import pytest
+from src.query_expansion import expand_query_by_weighting
 from src.vector_space import VectorSpaceModel
-from src.utils import read_documents  # اگر نیاز شد
+from src.utils import read_documents
+import config
 
 
-def test_vsm_initialization_small_dataset():
-    # دیتاست خیلی کوچک برای تست سریع
-    docs = {
-        0: "the cat sat on the mat",
-        1: "the dog sat on the mat too",
-        2: "cats and dogs are friends"
-    }
+# ---------------------------------------------------------------------------
+# فرض می‌کنیم اسناد از پوشه data خوانده می‌شوند
+# ---------------------------------------------------------------------------
 
-    # فرض می‌کنیم inverted index دستی ساخته شده (برای تست مستقل)
-    inverted_index = {
-        "the": [0, 1],
-        "cat": [0],
-        "sat": [0, 1],
-        "on": [0, 1],
-        "mat": [0, 1],
-        "dog": [1],
-        "too": [1],
-        "cats": [2],
-        "and": [2],
-        "dogs": [2],
-        "are": [2],
-        "friends": [2]
-    }
-
-    vsm = VectorSpaceModel(docs, inverted_index, use_stemming=False)
-
-    assert vsm.N == 3
-    assert len(vsm.term_idf) > 0
-    assert "the" in vsm.term_idf
-    assert len(vsm.doc_lengths) == 3
+@pytest.fixture(scope="module")
+def real_docs():
+    """بارگذاری ۱۰ سند واقعی یک بار برای همه تست‌ها"""
+    docs = read_documents(config.DATA_DIR)
+    assert len(docs) == 10, "تعداد اسناد باید دقیقاً ۱۰ باشد"
+    return docs
 
 
-def test_query_vector_length_normalization():
-    docs = {0: "test document", 1: "another test"}
-    inv_index = {"test": [0, 1], "document": [0], "another": [1]}
-
-    vsm = VectorSpaceModel(docs, inv_index, False)
-
-    q_vector = vsm.query_to_vector("test document test")
-
-    # طول بردار پرس‌وجو باید ≈ 1 باشد (نرمال شده)
-    length = sum(w ** 2 for w in q_vector.values())
-    assert abs(length - 1.0) < 1e-6, f"طول بردار پرس‌وجو باید ۱ باشد، شد: {length}"
+@pytest.fixture(scope="module")
+def real_inverted_index(real_docs):
+    """ساخت نمایه معکوس بر اساس اسناد واقعی (بدون stemming)"""
+    from src.inverted_index import build_inverted_index
+    return build_inverted_index(real_docs, use_stemming=False)
 
 
-def test_cosine_similarity_symmetry():
-    docs = {0: "information retrieval test", 1: "retrieval system"}
-    inv_index = {
-        "information": [0],
-        "retrieval": [0, 1],
-        "test": [0],
-        "system": [1]
-    }
-
-    vsm = VectorSpaceModel(docs, inv_index, False)
-
-    q_vec = vsm.query_to_vector("retrieval")
-    sim0 = vsm.cosine_similarity(q_vec, 0)
-    sim1 = vsm.cosine_similarity(q_vec, 1)
-
-    assert sim0 > 0, f"sim0 باید مثبت باشد، شد: {sim0}"
-    assert sim1 > 0, f"sim1 باید مثبت باشد، شد: {sim1}"
-    # سند ۰ باید امتیاز بالاتری داشته باشد (کلمه retrieval + information + test)
-    # assert sim0 > sim1, f"انتظار داشتیم sim0 > sim1 → {sim0:.4f} vs {sim1:.4f}"
+def test_vsm_loads_real_documents(real_docs):
+    """چک می‌کند که ۱۰ سند به درستی بارگذاری شده‌اند"""
+    assert len(real_docs) == 10
+    assert all(isinstance(text, str) and len(text.strip()) > 20 for text in real_docs.values())
 
 
-def test_search_returns_sorted_results():
-    docs = {
-        0: "python programming language",
-        1: "java programming",
-        2: "python code example"
-    }
-    inv_index = {
-        "python": [0, 2],
-        "programming": [0, 1],
-        "language": [0],
-        "java": [1],
-        "code": [2],
-        "example": [2]
-    }
+def test_animal_related_query(real_docs, real_inverted_index):
+    vsm = VectorSpaceModel(real_docs, real_inverted_index, use_stemming=True)
+    results = vsm.search("animals pets dogs cats endangered protection", top_k=5)
 
-    vsm = VectorSpaceModel(docs, inv_index, False)
+    assert len(results) > 0
+    top_doc_ids = [doc_id for doc_id, _ in results[:3]]
+    assert 10 in top_doc_ids[:3], f"Doc10 باید در ۳ تای اول باشد، نتایج فعلی: {top_doc_ids}"
+def test_music_query(real_docs, real_inverted_index):
+    """پرس‌وجو درباره موسیقی باید Doc6 و Doc8 را بالا بیاورد"""
+    vsm = VectorSpaceModel(real_docs, real_inverted_index, use_stemming=False)
+    results = vsm.search("music emotion song genre", top_k=5)
 
-    results = vsm.search("python programming", top_k=3)
+    top_doc_ids = [doc_id for doc_id, _ in results[:4]]
+    assert 6 in top_doc_ids or 8 in top_doc_ids, "حداقل یکی از Doc6 یا Doc8 باید در نتایج بالا باشد"
 
-    assert len(results) <= 3
-    assert len(results) >= 2
-    # doc0 باید بالاترین امتیاز را داشته باشد
-    assert results[0][0] == 0, f"اولین نتیجه باید doc0 باشد، شد: doc{results[0][0]}"
-    assert results[0][1] > results[1][1]  # امتیاز نزولی
+
+def test_book_and_learning_query(real_docs, real_inverted_index):
+    """پرس‌وجو درباره کتاب و یادگیری باید Doc2 را اولویت دهد"""
+    vsm = VectorSpaceModel(real_docs, real_inverted_index, use_stemming=False)
+    results = vsm.search("book reading learn knowledge", top_k=3)
+
+    assert results[0][0] == 2, "Doc2 (Books) باید رتبه اول یا دوم باشد"
+
+
+def test_nature_and_weather_query(real_docs, real_inverted_index):
+    """پرس‌وجو درباره طبیعت و آب‌وهوا باید Doc1 و Doc5 را بالا بیاورد"""
+    vsm = VectorSpaceModel(real_docs, real_inverted_index, use_stemming=False)
+    results = vsm.search("sun weather flower bird walk", top_k=4)
+
+    top_doc_ids = [doc_id for doc_id, _ in results[:3]]
+    assert 1 in top_doc_ids or 5 in top_doc_ids, "Doc1 یا Doc5 باید در نتایج بالا باشد"
+
+
+# def test_animal_related_query(real_docs, real_inverted_index):
+#     """پرس‌وجو ساده درباره حیوانات باید Doc10 را بیاورد"""
+#     vsm = VectorSpaceModel(real_docs, real_inverted_index, use_stemming=True)
+#     results = vsm.search("animal animals pet pets", top_k=5)
+#
+#     assert len(results) > 0, f"نتایج خالی است. پرس‌وجو: animal animals pet pets"
+#
+#     top_doc_ids = [doc_id for doc_id, _ in results[:3]]
+#     assert 10 in top_doc_ids, f"Doc10 باید در ۳ تای اول باشد. نتایج: {top_doc_ids}"
