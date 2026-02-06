@@ -1,27 +1,29 @@
 import re
 
-
 def preprocess_text(text: str, stem: bool = False) -> list[str]:
     """
-    پیش‌پردازش دقیقاً طبق پروژه:
+    پیش‌پردازش طبق پروژه:
     1. Lowercase
-    2. حذف همه کاراکترهای غیرحرفی
-    3. Tokenization با regex (بدون نیاز به nltk)
-    4. Stemming اختیاری (فعلاً خاموش)
+    2. حذف علائم نگارشی (اما اعداد و خط تیره تاریخ را نگه می‌داریم)
+    3. Tokenization
     """
-    # 1. Lowercase
+    # 1. به کوچک
     text = text.lower()
 
-    # 2. فقط حروف و اعداد + فاصله نگه دار
-    text = re.sub(r'[^a-z0-9\s]', '', text)
+    # 2. حذف علائم نگارشی – اما . و - را برای اعداد و تاریخ نگه می‌داریم
+    #    سپس جداگانه توکن می‌کنیم
+    text = re.sub(r'[^\w\s\.-]', '', text)          # نگه داشتن . و -
 
-    # 3. Tokenization ساده و سریع
-    tokens = re.findall(r'\b\w+\b', text)
+    # 3. توکن‌سازی (کلمات، اعداد، اعداد با نقطه/خط‌تیره)
+    tokens = re.findall(r'\b[\w\.-]+\b', text)
 
-    # 4. Stemming (اگر بعداً خواستیم فعال کنیم)
+    # تمیز کردن اضافی: اگر چیزی فقط نقطه یا خط تیره بود → حذف
+    tokens = [t for t in tokens if not re.match(r'^[\.-]+$', t)]
+
+    # 4. stemming اختیاری
     if stem:
         from nltk.stem import PorterStemmer
         stemmer = PorterStemmer()
-        tokens = [stemmer.stem(token) for token in tokens]
+        tokens = [stemmer.stem(t) for t in tokens]
 
     return tokens
